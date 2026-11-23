@@ -1,0 +1,45 @@
+# Target languages and translation profiles: everything the translator tells the model.
+#
+# The book is always in English. Write every text in the target language itself: small models
+# follow such instructions better and are less tempted to answer in another language.
+#
+# To add a language, copy the `uk` block, give it its BCP 47 code (it goes into the EPUB and the
+# output names: book.<code>.epub) and translate every text. Then use it with `-l <code>`.
+#
+# Profiles (`--profile`) add rules for a kind of book. Every language must define the same profiles;
+# to add one, add it under `profiles` of every language. The default profile is `fiction`.
+
+uk:
+  name: українська
+  intro: Ти — професійний перекладач книжок з англійської на українську.
+
+  rules_title: "Правила:"
+  # always apply
+  rules:
+    - Виведи ЛИШЕ переклад тексту з ОСТАННЬОГО повідомлення, без пояснень, коментарів і приміток.
+    - Не повторюй переклад попередніх фрагментів.
+    - Нічого не пропускай і не додавай від себе; зберігай поділ на речення.
+    - Пиши сучасною літературною українською за чинним правописом.
+    - Лапки всередині тексту — «»; не бери весь переклад у лапки.
+    - Перекладай усе речення повністю; англійськими залишай лише власні назви продуктів і технологій.
+
+  # extra rules per kind of book
+  profiles:
+    fiction:
+      - Зберігай стиль, тон, ритм і образність автора; перекладай художньо, а не дослівно.
+      - Пряму мову оформлюй за українськими правилами (тире на початку репліки).
+      - Імена та назви, яких немає в глосарії, транслітеруй за правилами українського правопису.
+    technical:
+      - Точність важливіша за стиль; не спрощуй і не перефразовуй зміст.
+      - >-
+        Використовуй усталену українську термінологію; якщо усталеного відповідника немає —
+        залиш англійський термін у дужках після перекладу.
+      - Не перекладай код, назви функцій, API, команд, файлів та ідентифікатори.
+
+  glossary_title: "Глосарій (обовʼязково вживай ці відповідники, змінюючи відмінок за потреби):"
+  # before glossary entries that only explain a term (idioms); the model chooses the words itself
+  hints_title: "Підказки (врахуй значення, але переклад добери сам, не дослівно):"
+  heading_hint: Це заголовок — перекладай стисло, як заголовок.
+  translate: "Переклади:"  # goes before the text to translate
+  # "Translation:" the model may put before its answer; removed from the output (any case)
+  answer_prefixes: [ось переклад, переклад]

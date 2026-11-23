@@ -1,0 +1,13 @@
+tmp/
+.venv/
+__pycache__/
+
+# books and generated output
+*.epub
+*.uk.md
+*.be.md
+images/
+
+# IDE
+.DS_Store
+.idea/
