@@ -157,6 +157,7 @@ def _translate(args: argparse.Namespace, book: EpubBook) -> int:
             language,
             temperature=args.temperature,
             api_key=os.environ.get("EPUB_TRANSLATOR_API_KEY"),  # only from the environment: not in shell history
+            rpm=args.rpm,
         )
 
     workdir = _workdir(args, language)
@@ -314,6 +315,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get("EPUB_TRANSLATOR_BASE_URL", DEFAULT_BASE_URL),
         help="OpenAI-compatible server (default Ollama); its key goes in EPUB_TRANSLATOR_API_KEY",
     )
+    tr.add_argument(
+        "--rpm", type=float, default=float(os.environ.get("EPUB_TRANSLATOR_RPM", 0)),
+        help="max requests per minute for a hosted API (default no limit, or EPUB_TRANSLATOR_RPM)",
+    )
     tr.add_argument("--temperature", type=float, default=0.2)
     tr.add_argument("--context", type=int, default=2, help="how many previous segments to give as context")
     tr.add_argument("--workdir", type=Path, help="translation cache directory (default tmp/<book>.cache/<lang>/)")
@@ -341,7 +346,26 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def load_env_file(path: Path) -> None:
+    """KEY=value lines of a .env file into os.environ; variables already set in the shell win.
+
+    An empty shell variable (e.g. left by a failed `export X=$(...)`) counts as unset.
+    """
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.removeprefix("export ").split("=", 1)
+        key = key.strip()
+        if not os.environ.get(key):
+            os.environ[key] = value.strip().strip("'\"")
+
+
 def main(argv: list[str] | None = None) -> int:
+    if argv is None:  # a real run from the shell (tests pass argv and must not pick up the key)
+        load_env_file(Path(".env"))
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)

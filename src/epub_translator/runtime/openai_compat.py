@@ -141,6 +141,7 @@ def clean_output(
     return _strip_wrapping_quotes(text, source)
 
 
+USER_AGENT = "epub-translator/0.1"
 RATE_LIMIT_WAIT = 20.0  # seconds to wait after HTTP 429 without a Retry-After header (times the attempt)
 RATE_LIMIT_MAX_WAIT = 300.0
 
@@ -163,6 +164,7 @@ class OpenAICompatibleEngine:
         timeout: float = 600,
         retries: int = 2,
         api_key: str | None = None,
+        rpm: float = 0,
     ):
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
@@ -171,6 +173,9 @@ class OpenAICompatibleEngine:
         self.timeout = timeout
         self.retries = retries
         self.api_key = api_key
+        # a hosted API's requests-per-minute limit: keep requests (retries too) this many seconds apart
+        self.min_interval = 60.0 / rpm if rpm > 0 else 0.0
+        self._last_sent: float | None = None
 
     @property
     def name(self) -> str:
@@ -196,8 +201,16 @@ class OpenAICompatibleEngine:
             raise TranslationFailedError("Model returned an empty translation")
         return text
 
+    def _throttle(self) -> None:
+        if self.min_interval and self._last_sent is not None:
+            gap = self.min_interval - (time.monotonic() - self._last_sent)
+            if gap > 0:
+                time.sleep(gap)
+        self._last_sent = time.monotonic()
+
     def _post(self, body: dict) -> dict:
-        headers = {"Content-Type": "application/json"}
+        # Cloudflare in front of hosted APIs rejects urllib's default "Python-urllib" agent (HTTP 403, code 1010)
+        headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         payload = json.dumps(body).encode()
@@ -208,6 +221,7 @@ class OpenAICompatibleEngine:
             if attempt:
                 time.sleep(wait or 2 * attempt)
                 wait = 0.0
+            self._throttle()
             req = urllib.request.Request(self.url, payload, headers, method="POST")
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
@@ -231,9 +245,13 @@ class OpenAICompatibleEngine:
                     continue
                 if e.code in (401, 403):
                     # a wrong key fails every request: stop instead of marking the whole book untranslated
+                    hint = (
+                        "The server's firewall (Cloudflare) blocked this client, not the key."
+                        if "1010" in detail
+                        else "Check the key in EPUB_TRANSLATOR_API_KEY."
+                    )
                     raise EngineUnavailableError(
-                        f"HTTP {e.code} from {self.url}: {detail or e.reason}. "
-                        "Check the key in EPUB_TRANSLATOR_API_KEY."
+                        f"HTTP {e.code} from {self.url}: {detail.strip() or e.reason}. {hint}"
                     ) from e
                 if e.code == 404:
                     raise EngineUnavailableError(

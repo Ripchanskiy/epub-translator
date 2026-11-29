@@ -313,6 +313,7 @@ def test_api_key_is_sent_and_a_wrong_key_stops_the_run(monkeypatch):
 
     def denied(req, timeout):
         seen.append(req.get_header("Authorization"))
+        assert req.get_header("User-agent") == "epub-translator/0.1"  # not Python-urllib: Cloudflare blocks it
         raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b"invalid key"))
 
     monkeypatch.setattr(urllib.request, "urlopen", denied)
@@ -350,3 +351,57 @@ def test_rate_limit_waits_as_asked_and_retries(monkeypatch):
     engine = OpenAICompatibleEngine("https://api.example/v1", "m", UKRAINIAN)
     assert engine.translate(TranslationRequest("Hello", BlockKind.PARAGRAPH, TranslationContext())) == "Привіт"
     assert sleeps == [7.0]
+
+
+def test_rpm_spaces_requests_apart(monkeypatch):
+    import io
+    import json
+    import urllib.request
+
+    from epub_translator.runtime import openai_compat
+    from epub_translator.runtime.openai_compat import OpenAICompatibleEngine
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    clock, sleeps = [100.0], []
+
+    def sleep(s):
+        sleeps.append(s)
+        clock[0] += s
+
+    monkeypatch.setattr(
+        urllib.request, "urlopen",
+        lambda req, timeout: Resp(json.dumps({"choices": [{"message": {"content": "Привіт"}}]}).encode()),
+    )
+    monkeypatch.setattr(openai_compat.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(openai_compat.time, "sleep", sleep)
+    engine = OpenAICompatibleEngine("https://api.example/v1", "m", UKRAINIAN, rpm=20)
+    req = TranslationRequest("Hello", BlockKind.PARAGRAPH, TranslationContext())
+    engine.translate(req)
+    clock[0] += 1.0  # the next paragraph is ready a second later
+    engine.translate(req)
+    assert sleeps == [2.0]  # 20 rpm = one request every 3 s
+
+
+def test_env_file_fills_missing_variables_only(tmp_path, monkeypatch):
+    from epub_translator.cli import load_env_file
+
+    env = tmp_path / ".env"
+    env.write_text(
+        '# comment\nEPUB_TRANSLATOR_X1="from-file"\nexport EPUB_TRANSLATOR_X2=file\nEPUB_TRANSLATOR_X3=file\n\n'
+    )
+    monkeypatch.delenv("EPUB_TRANSLATOR_X1", raising=False)
+    monkeypatch.setenv("EPUB_TRANSLATOR_X2", "shell")
+    monkeypatch.setenv("EPUB_TRANSLATOR_X3", "")  # empty in the shell: .env fills it
+    load_env_file(env)
+    import os
+
+    assert os.environ["EPUB_TRANSLATOR_X1"] == "from-file"
+    assert os.environ["EPUB_TRANSLATOR_X2"] == "shell"
+    assert os.environ["EPUB_TRANSLATOR_X3"] == "file"
+    monkeypatch.delenv("EPUB_TRANSLATOR_X1")

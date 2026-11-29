@@ -108,10 +108,27 @@ Any OpenAI-compatible server works, e.g. the MamayLM API (27B model; the key is 
 [models.mamay.ai/docs](https://models.mamay.ai/docs/)):
 
 ```bash
-export EPUB_TRANSLATOR_API_KEY=...        # the key only from the environment, never as an option
-uv run epub-translator translate book.epub \
-  --base-url https://api.mamay.ai/v1 -m mamaylm-gemma-3-27b-fp8
+cp .env.example .env                       # then put the key into .env (it is not committed)
+uv run epub-translator translate book.epub
 ```
+
+`.env` in the current folder sets the key, server, model and `--rpm`; a variable set in the shell or an
+option wins over it. The key goes only in `.env` or the environment, never as an option.
+
+- `--rpm` keeps under the server's requests-per-minute limit (MamayLM: 20). At 20 rpm a paragraph
+  takes 3 s, so a book like Bambi (~1,350 segments) takes about 70 minutes.
+
+To compare with a translation you already have, write the new one to separate files with its own cache,
+so the existing `.uk.epub`, `.uk.md` and their cache stay as they are:
+
+```bash
+uv run epub-translator translate felix-salten_bambi_whittaker-chambers.epub \
+  -o felix-salten_bambi_whittaker-chambers.uk27b \
+  --workdir tmp/felix-salten_bambi_whittaker-chambers.cache/uk27b
+```
+
+Result: `felix-salten_bambi_whittaker-chambers.uk27b.epub` and `.uk27b.md`. To edit it by hand later,
+pass the same `-o` and `--workdir` to `rebuild`.
 
 - The book's text is sent to that server: check its terms first.
 - Another model means another cache entry: the whole book is translated again (hand edits are kept).
@@ -148,6 +165,7 @@ run `translate` again: it continues where it stopped instead of starting over.
 |---|---|
 | `-m` | Model (or `EPUB_TRANSLATOR_MODEL`) |
 | `--base-url` | Model server (default Ollama; or `EPUB_TRANSLATOR_BASE_URL`); key in `EPUB_TRANSLATOR_API_KEY` |
+| `--rpm` | Max requests per minute for a hosted API (or `EPUB_TRANSLATOR_RPM`) |
 | `-o` | Output name without extension (default `book.uk`) |
 | `-f epub` / `-f md` | Write only one format |
 | `-g` | Glossary file |
