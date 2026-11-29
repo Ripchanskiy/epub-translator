@@ -14,7 +14,7 @@ import urllib.request
 
 from epub_translator.book import BlockKind
 from epub_translator.translation.domain import TranslationRequest
-from epub_translator.translation.languages import UKRAINIAN, Language
+from epub_translator.translation.languages import DEFAULT_SOURCE, UKRAINIAN, Language
 from epub_translator.translation.ports import EngineUnavailableError, TranslationFailedError
 
 PROMPT_VERSION = "v3"
@@ -179,8 +179,8 @@ class OpenAICompatibleEngine:
 
     @property
     def name(self) -> str:
-        # the language is part of the name: a cached translation into another language is never reused
-        return f"{self.model}@prompt-{PROMPT_VERSION}@{self.language.code}"
+        # the languages are part of the name: a cached translation into another language is never reused
+        return f"{self.model}@prompt-{PROMPT_VERSION}@{_languages(self.language)}"
 
     def translate(self, request: TranslationRequest) -> str:
         body = {
@@ -267,12 +267,17 @@ class OpenAICompatibleEngine:
         raise EngineUnavailableError(f"Cannot connect to {self.url}: {last_error}")
 
 
+def _languages(lang: Language) -> str:
+    """"uk" for English books (as before sources existed: their caches stay valid), else "uk-en"."""
+    return lang.code if lang.source == DEFAULT_SOURCE else f"{lang.source}-{lang.code}"
+
+
 class FakeEngine:
     """Offline engine for quick checks of ingestion/publishing (`--engine fake`)."""
 
     def __init__(self, language: Language = UKRAINIAN):
         self.language = language
-        self.name = f"fake@{language.code}"
+        self.name = f"fake@{_languages(language)}"
 
     def translate(self, request: TranslationRequest) -> str:
         return f"[{self.language.code.upper()}] {request.text}"

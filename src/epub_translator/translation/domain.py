@@ -94,8 +94,14 @@ class GlossaryTerm:
         """Only explains the term; the model picks the words itself (idioms)."""
         return not self.target
 
-    def pattern(self) -> re.Pattern[str]:
-        # whole word, case-insensitive, tolerating English plural ("hobbit" ~ "hobbits")
+    def pattern(self, language: str = "en") -> re.Pattern[str]:
+        """Where the term occurs in a text in `language` (the book's): whole words, case-insensitive,
+        tolerating English plural ("hobbit" ~ "hobbits") or Ukrainian case endings ("Катерина" ~ "Катерину")."""
+        if language == "uk":
+            words = [_uk_forms(w) for w in self.source.split()]
+            return re.compile(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", re.IGNORECASE)
+        if language != "en":
+            return re.compile(rf"(?<!\w){re.escape(self.source)}(?!\w)", re.IGNORECASE)
         return re.compile(rf"(?<!\w){re.escape(self.source)}(?:s|es)?(?!\w)", re.IGNORECASE)
 
     def is_rendered_in(self, translation: str) -> bool:
@@ -110,10 +116,25 @@ def _stem(word: str) -> str:
     return word if len(word) <= 4 else word[:-2]
 
 
+# Ukrainian case endings, longest first; crude on purpose: enough to find a glossary term in the text
+_UK_ENDINGS = (
+    "ього", "ьому", "ами", "ями", "ові", "еві", "єві", "ого", "ому",
+    "ом", "ем", "єм", "ам", "ям", "ах", "ях", "ів", "їв", "ей", "ій", "ий", "ім", "им", "ої", "ою", "ею", "єю",
+    "а", "я", "у", "ю", "і", "ї", "и", "е", "є", "о", "ь", "й",
+)
+_UK_ENDING = "(?:" + "|".join(_UK_ENDINGS) + ")?"
+
+
+def _uk_forms(word: str) -> str:
+    """A word in any case: its stem (a final vowel, й or ь dropped) plus any ending."""
+    stem = word[:-1] if len(word) > 3 and word[-1].lower() in "аяоеєиіїуюйь" else word
+    return re.escape(stem) + _UK_ENDING
+
+
 class Glossary:
     """Approved book terminology. In the MVP the user writes it by hand, so it is approved by definition."""
 
-    def __init__(self, terms: list[GlossaryTerm]):
+    def __init__(self, terms: list[GlossaryTerm], language: str = "en"):
         seen: set[str] = set()
         for t in terms:
             k = t.source.lower()
@@ -122,7 +143,8 @@ class Glossary:
             seen.add(k)
         # longest first, so "Mount Doom" wins over "Doom"
         self._terms = sorted(terms, key=lambda t: -len(t.source))
-        self._patterns = [(t, t.pattern()) for t in self._terms]
+        self.language = language  # of the book: how its terms are found in the text
+        self._patterns = [(t, t.pattern(language)) for t in self._terms]
 
     @classmethod
     def empty(cls) -> Glossary:

@@ -405,3 +405,71 @@ def test_env_file_fills_missing_variables_only(tmp_path, monkeypatch):
     assert os.environ["EPUB_TRANSLATOR_X2"] == "shell"
     assert os.environ["EPUB_TRANSLATOR_X3"] == "file"
     monkeypatch.delenv("EPUB_TRANSLATOR_X1")
+
+
+def test_ukrainian_books_are_translated_into_english(tmp_path, book_epub):
+    import zipfile
+
+    from epub_translator.runtime.openai_compat import FakeEngine, OpenAICompatibleEngine
+
+    en = LANGUAGES["en"]
+    assert en.source == "uk" and en.pair == "uk→en"  # English has one source: Ukrainian
+    msgs = build_messages(TranslationRequest("Реве та стогне Дніпр широкий", BlockKind.PARAGRAPH), en)
+    assert msgs[0]["content"].startswith("You are a professional literary translator of books from Ukrainian into English.")
+    assert "Translate:" in msgs[0]["content"]
+    assert clean_output("Here is the translation: The wide Dnipro roars", lang=en) == "The wide Dnipro roars"
+    assert OpenAICompatibleEngine("http://x", "m", en).name.endswith("@uk-en")
+    assert FakeEngine(en).name == "fake@uk-en"
+
+    assert main(["translate", str(book_epub), "--engine", "fake", "-l", "en", "-s", "uk"]) == 0
+    assert "[EN] Frodo walked" in (tmp_path / "book.en.md").read_text()
+    assert (tmp_path / "tmp" / "book.cache" / "en" / "translations.jsonl").exists()
+    with zipfile.ZipFile(tmp_path / "book.en.epub") as z:
+        assert "[EN] Frodo walked" in z.read("OEBPS/text/ch 1.xhtml").decode()
+
+
+def test_english_into_ukrainian_is_unchanged_by_sources():
+    from epub_translator.runtime.openai_compat import OpenAICompatibleEngine
+
+    # the same prompt and engine name as before sources existed: caches of translated books stay valid
+    assert UKRAINIAN.intro == "Ти — професійний перекладач книжок з англійської на українську."
+    assert UKRAINIAN.pair == "en→uk" and UKRAINIAN.with_source("en") is UKRAINIAN
+    assert OpenAICompatibleEngine("http://x", "m", UKRAINIAN).name.endswith("@uk")
+
+
+def test_a_language_pair_that_is_not_set_up_is_refused(book_epub, capsys):
+    from epub_translator.translation.languages import LanguagesFileError
+
+    with pytest.raises(LanguagesFileError, match="from 'fr' into 'uk'"):
+        UKRAINIAN.with_source("fr")
+    assert main(["translate", str(book_epub), "--engine", "fake", "-l", "uk", "-s", "fr"]) == 2
+    assert "not set up" in capsys.readouterr().err
+
+
+def test_sources_in_the_languages_file_are_checked(tmp_path):
+    from epub_translator.translation.languages import LanguagesFileError, load_languages
+
+    path = tmp_path / "languages.yaml"
+    with_sources = LANG_YAML.replace("intro: Ти — перекладач.", "intro: Ти — перекладач з {source}.\n  sources: {en: англійської, de: німецької}")
+    path.write_text(with_sources, encoding="utf-8")
+    uk = load_languages(path)["uk"]
+    assert uk.intro == "Ти — перекладач з англійської." and uk.with_source("de").intro == "Ти — перекладач з німецької."
+
+    path.write_text(LANG_YAML.replace("intro: Ти — перекладач.", "intro: Ти — перекладач з {source}."), encoding="utf-8")
+    with pytest.raises(LanguagesFileError, match="no sources"):
+        load_languages(path)
+    path.write_text(LANG_YAML.replace("intro: Ти — перекладач.", "intro: Ти — перекладач.\n  sources: {en: англійської}"), encoding="utf-8")
+    with pytest.raises(LanguagesFileError, match=r"\{source\}"):
+        load_languages(path)
+
+
+def test_glossary_terms_are_found_in_ukrainian_text_in_any_case():
+    g = Glossary([GlossaryTerm("Катерина", "Kateryna"), GlossaryTerm("Запорозька Січ", "Zaporozhian Sich"),
+                  GlossaryTerm("кобзар", "kobzar")], "uk")
+    found = lambda text: sorted(t.source for t in g.terms_in(text))  # noqa: E731
+    assert found("Ой не цурайтесь Катерини, побачили Катерину") == ["Катерина"]
+    assert found("Пішов на Запорозьку Січ, а кобзаря не стало") == ["Запорозька Січ", "кобзар"]
+    assert found("Кобзарем його звали") == ["кобзар"]
+    assert found("Катеринослав далеко") == []  # another word, not a form of the term
+    # English books keep the old matching: plural only
+    assert [t.source for t in Glossary([GlossaryTerm("hobbit", "гобіт")]).terms_in("two hobbits")] == ["hobbit"]

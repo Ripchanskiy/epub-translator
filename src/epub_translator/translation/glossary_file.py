@@ -23,10 +23,11 @@ class GlossaryFileError(ValueError):
     pass
 
 
-def load_glossary(path: Path) -> Glossary:
+def load_glossary(path: Path, language: str = "en") -> Glossary:
+    """`language`: the book's (its terms are in it), "en" unless the book is in another language."""
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(data, dict):
-        raise GlossaryFileError(f"{path}: expected a mapping 'English term: translation'")
+        raise GlossaryFileError(f"{path}: expected a mapping 'term in the book: translation'")
     terms = []
     for source, value in data.items():
         if isinstance(value, str):
@@ -36,4 +37,4 @@ def load_glossary(path: Path) -> Glossary:
             terms.append(GlossaryTerm(str(source), target or None, note or None))
         else:
             raise GlossaryFileError(f"{path}: invalid entry for '{source}'")
-    return Glossary(terms)
+    return Glossary(terms, language)

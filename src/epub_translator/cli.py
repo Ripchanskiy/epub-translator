@@ -52,7 +52,9 @@ def _open_book(args: argparse.Namespace) -> EpubBook:
 def _language(args: argparse.Namespace) -> Language:
     if args.lang not in LANGUAGES:  # EPUB_TRANSLATOR_LANG bypasses argparse choices
         raise ValueError(f"Unknown language '{args.lang}'; available: {', '.join(sorted(LANGUAGES))}")
-    return LANGUAGES[args.lang]
+    language = LANGUAGES[args.lang]
+    source = getattr(args, "source", None)  # the book's language; `rebuild` needs only the target
+    return language.with_source(source) if source else language
 
 
 def _workdir(args: argparse.Namespace, language: Language) -> Path:
@@ -142,8 +144,8 @@ def cmd_translate(args: argparse.Namespace) -> int:
 
 
 def _translate(args: argparse.Namespace, book: EpubBook) -> int:
-    glossary = load_glossary(args.glossary) if args.glossary else Glossary.empty()
     language = _language(args)
+    glossary = load_glossary(args.glossary, language.source) if args.glossary else Glossary.empty()
 
     if args.engine == "fake":
         engine = FakeEngine(language)
@@ -181,7 +183,7 @@ def _translate(args: argparse.Namespace, book: EpubBook) -> int:
         engine, store, glossary, language.profile(args.profile), args.context, retranslate_from
     )
     print(
-        f"{book.title}: {book.last_page} documents, language: {language.code}, profile: {args.profile}, "
+        f"{book.title}: {book.last_page} documents, languages: {language.pair}, profile: {args.profile}, "
         f"glossary: {len(glossary)} terms, engine: {engine.name}",
         file=sys.stderr,
     )
@@ -283,14 +285,17 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
     missing = sum(1 for seg, t in items if not seg.verbatim and (t is None or not t.ok))
     print(f"Rebuilt → {', '.join(str(o) for o in outputs)}", file=sys.stderr)
     if missing:
-        print(f"  ! {missing} segment(s) are not in the cache and stay in English", file=sys.stderr)
+        print(f"  ! {missing} segment(s) are not in the cache and stay untranslated", file=sys.stderr)
     if epub is not None and epub.fallbacks:
         print(f"  ! blocks whose translation could not be split into cells/headings: {epub.fallbacks}", file=sys.stderr)
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="epub-translator", description="Translate English EPUB books with a local LLM")
+    p = argparse.ArgumentParser(
+        prog="epub-translator",
+        description="Translate EPUB books with an LLM (English into Ukrainian by default; see languages.yaml)",
+    )
     sub = p.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
@@ -306,6 +311,11 @@ def build_parser() -> argparse.ArgumentParser:
         "-l", "--lang", choices=sorted(LANGUAGES),
         default=os.environ.get("EPUB_TRANSLATOR_LANG", DEFAULT_LANGUAGE),
         help=f"target language (default {DEFAULT_LANGUAGE} or EPUB_TRANSLATOR_LANG)",
+    )
+    tr.add_argument(
+        "-s", "--source", default=os.environ.get("EPUB_TRANSLATOR_SOURCE"),
+        help="the book's language, e.g. uk for -l en (default: en, or the target's only source; "
+        "EPUB_TRANSLATOR_SOURCE)",
     )
     tr.add_argument("--profile", choices=PROFILE_NAMES, default=DEFAULT_PROFILE)
     tr.add_argument("--engine", choices=["openai", "fake"], default="openai")

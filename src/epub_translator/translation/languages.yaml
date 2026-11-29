@@ -1,17 +1,23 @@
 # Target languages and translation profiles: everything the translator tells the model.
 #
-# The book is always in English. Write every text in the target language itself: small models
-# follow such instructions better and are less tempted to answer in another language.
+# Write every text in the target language itself: small models follow such instructions better and
+# are less tempted to answer in another language.
 #
 # To add a language, copy the `uk` block, give it its BCP 47 code (it goes into the EPUB and the
 # output names: book.<code>.epub) and translate every text. Then use it with `-l <code>`.
+#
+# `sources`: the languages a book may be in, `code: name`, the name as `intro` needs it in place of
+# {source} ("з {source} на українську" -> "з англійської на українську"). A book is in English unless
+# `--source` says otherwise; a target without English among its sources defaults to its first source.
 #
 # Profiles (`--profile`) add rules for a kind of book. Every language must define the same profiles;
 # to add one, add it under `profiles` of every language. The default profile is `fiction`.
 
 uk:
   name: українська
-  intro: Ти — професійний перекладач книжок з англійської на українську.
+  intro: Ти — професійний перекладач книжок з {source} на українську.
+  sources:
+    en: англійської
 
   rules_title: "Правила:"
   # always apply
@@ -43,3 +49,42 @@ uk:
   translate: "Переклади:"  # goes before the text to translate
   # "Translation:" the model may put before its answer; removed from the output (any case)
   answer_prefixes: [ось переклад, переклад]
+
+# Ukrainian classics (public domain) for readers of English
+en:
+  name: English
+  intro: You are a professional literary translator of books from {source} into English.
+  sources:
+    uk: Ukrainian
+
+  rules_title: "Rules:"
+  rules:
+    - Output ONLY the translation of the text from the LAST message, with no explanations, comments or notes.
+    - Do not repeat the translations of previous fragments.
+    - Do not omit or add anything; keep the division into sentences.
+    - Write natural, fluent modern English with consistent American spelling.
+    - Use “ ” for quotations inside the text; do not wrap the whole translation in quotation marks.
+    - Translate every sentence completely; leave nothing in the original language.
+
+  profiles:
+    fiction:
+      - Keep the author's style, tone, rhythm and imagery; translate as literature, not word for word.
+      - Write dialogue the English way, in quotation marks, instead of the Ukrainian dash before a line.
+      - >-
+        Transliterate names and places that are not in the glossary by the official Ukrainian national
+        transliteration (Kyiv, Kharkiv, Zaporizhzhia, Mykola, Oksana).
+      - >-
+        Keep cultural words that have no English equivalent transliterated (hetman, khata, borshch,
+        kobzar); old-fashioned or folk speech stays old-fashioned, without modern slang.
+    technical:
+      - Accuracy matters more than style; do not simplify or paraphrase the content.
+      - >-
+        Use established English terminology; if there is no established equivalent, keep the original
+        term in parentheses after the translation.
+      - Do not translate code, names of functions, APIs, commands, files or identifiers.
+
+  glossary_title: "Glossary (always use these equivalents):"
+  hints_title: "Hints (take the meaning into account, but choose the wording yourself, not word for word):"
+  heading_hint: This is a heading — translate it concisely, as a heading.
+  translate: "Translate:"
+  answer_prefixes: [here is the translation, translation]

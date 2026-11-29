@@ -1,7 +1,7 @@
 # epub-translator
 
-Translates an English EPUB into Ukrainian with MamayLM: a local model in Ollama (default) or a hosted
-OpenAI-compatible API (see [Hosted API](#hosted-api-instead-of-ollama)).
+Translates an English EPUB into Ukrainian (or a Ukrainian EPUB into English: `-l en -s uk`) with MamayLM:
+a local model in Ollama (default) or a hosted OpenAI-compatible API (see [Hosted API](#hosted-api-instead-of-ollama)).
 You get a translated **EPUB** that looks like the original, and a **Markdown** copy you can edit by hand.
 
 ## Setup (once)
@@ -137,7 +137,20 @@ pass the same `-o` and `--workdir` to `rebuild`.
 
 ## Languages
 
-The book must be in **English**. The only target language for now is **Ukrainian** (`-l uk`, the default).
+Two directions for now:
+
+| Book | Translation | Options | Output |
+|---|---|---|---|
+| English | Ukrainian | (default) or `-l uk` | `book.uk.epub` |
+| Ukrainian | English | `-l en -s uk` (`-s` can be left out: English has one source) | `book.en.epub` |
+
+```bash
+uv run epub-translator translate shevchenko-kobzar.epub -l en -s uk
+```
+
+`-s`/`--source` (or `EPUB_TRANSLATOR_SOURCE`) is the book's language; a target lists the languages it can be
+translated from under `sources:` in the YAML, and another pair is refused. A glossary for a Ukrainian book
+has Ukrainian terms (`Катерина: Kateryna`); they are found in any grammatical case.
 
 Languages and profiles are described in
 [`src/epub_translator/translation/languages.yaml`](src/epub_translator/translation/languages.yaml):
@@ -146,6 +159,8 @@ the instructions for the model, the general rules and the extra rules of each pr
 - **Change the instructions:** edit the texts in the YAML; the next `translate` uses them.
 - **Add a language:** copy the `uk:` block, rename it to the language code (e.g. `pl:`) and translate
   its texts. Then `-l pl` writes `book.pl.epub` with its own cache. Pick a model that knows the language well.
+- **Add a source language:** add it under `sources:` of the target, with its name as the target's `intro`
+  needs it in place of `{source}` (`de: німецької` → «з німецької на українську»). Then `-s de`.
 - **Add a profile:** add it under `profiles:` of every language (e.g. `poetry:` with its rules);
   then `--profile poetry` works. Default profile: `fiction`; also available: `technical`.
 
