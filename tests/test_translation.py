@@ -235,6 +235,77 @@ def test_repeat_limit_is_retried_with_repetition_penalty(monkeypatch):
     assert len(bodies) == 2 and "frequency_penalty" not in bodies[0]
 
 
+def _chat_server(monkeypatch, answer):
+    """Stub the chat API: `answer(body)` -> (content, finish_reason). Returns the request bodies sent."""
+    import io
+    import json
+    import urllib.request
+
+    bodies = []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake(req, timeout):
+        body = json.loads(req.data)
+        bodies.append(body)
+        content, finish = answer(body)
+        return Resp(json.dumps({"choices": [{"message": {"content": content}, "finish_reason": finish}]}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    return bodies
+
+
+def test_answer_length_is_limited(monkeypatch):
+    from epub_translator.runtime.openai_compat import MIN_MAX_TOKENS, OpenAICompatibleEngine
+
+    bodies = _chat_server(monkeypatch, lambda body: ("Привіт.", "stop"))
+    engine = OpenAICompatibleEngine("http://localhost:1/v1", "m", UKRAINIAN)
+    engine.translate(TranslationRequest("Hi.", BlockKind.PARAGRAPH, TranslationContext()))
+    engine.translate(TranslationRequest("x" * 2000, BlockKind.PARAGRAPH, TranslationContext()))
+    assert bodies[0]["max_tokens"] == MIN_MAX_TOKENS  # a short segment still has room
+    assert bodies[1]["max_tokens"] >= 2000 // 2  # a long one: proportional, far above a real translation
+
+
+def test_looping_answer_is_retried_without_context(monkeypatch):
+    # The model kept repeating the previous segment's translation (it was in the context) until the request
+    # timed out, and the queue took that for a dead server (Henry Adams, 01.12)
+    loop = "«Якщо добро не веде його, то втома\nМоже закинути його до Моїх грудей».\n\n" * 50
+
+    def answer(body):
+        with_context = len(body["messages"]) > 2  # system + previous turns + this segment
+        return (loop, "length") if with_context else ("Нудьга пояснювала зміну.", "stop")
+
+    from epub_translator.runtime.openai_compat import OpenAICompatibleEngine
+
+    bodies = _chat_server(monkeypatch, answer)
+    engine = OpenAICompatibleEngine("http://localhost:1/v1", "m", UKRAINIAN)
+    prev = (("“If goodness lead him not, yet weariness May toss him to My breast.”", loop.split("\n\n")[0]),)
+    req = TranslationRequest(
+        "Ennui accounted for change.", BlockKind.PARAGRAPH, TranslationContext(previous=prev)
+    )
+    assert engine.translate(req) == "Нудьга пояснювала зміну."
+    assert len(bodies) == 2
+    assert "frequency_penalty" not in bodies[0] and bodies[1]["frequency_penalty"] > 0
+    assert len(bodies[1]["messages"]) < len(bodies[0]["messages"])  # the previous segments are left out
+
+
+def test_segment_that_loops_even_without_context_fails_alone(monkeypatch):
+    from epub_translator.runtime.openai_compat import OpenAICompatibleEngine
+
+    bodies = _chat_server(monkeypatch, lambda body: ("ла " * 500, "length"))
+    engine = OpenAICompatibleEngine("http://localhost:1/v1", "m", UKRAINIAN)
+    req = TranslationRequest("La la la.", BlockKind.PARAGRAPH, TranslationContext())
+    with pytest.raises(TranslationFailedError, match="looped"):  # this segment only: not EngineUnavailable
+        engine.translate(req)
+    assert len(bodies) == 2
+
+
 LANG_YAML = """
 uk:
   name: українська

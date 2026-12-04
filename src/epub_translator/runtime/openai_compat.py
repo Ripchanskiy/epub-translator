@@ -11,6 +11,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from dataclasses import replace
 
 from epub_translator.book import BlockKind
 from epub_translator.translation.domain import TranslationRequest
@@ -20,6 +21,15 @@ from epub_translator.translation.ports import EngineUnavailableError, Translatio
 PROMPT_VERSION = "v3"
 # frequency_penalty for a retry after the server aborted a looping generation ("token repeat limit")
 REPEAT_PENALTY = 1.0
+# The answer's length limit, in tokens per character of the source (a translation takes ~0.3-0.4; the rest is
+# slack), and its floor for short segments. Without a limit a model that loops (e.g. repeating the previous
+# segment's translation from the context) writes until the request times out, which looks like a dead server.
+MAX_TOKENS_PER_CHAR = 1.0
+MIN_MAX_TOKENS = 256
+
+
+def max_tokens(text: str) -> int:
+    return max(MIN_MAX_TOKENS, int(len(text) * MAX_TOKENS_PER_CHAR))
 
 
 def _instructions(req: TranslationRequest, lang: Language) -> str:
@@ -161,7 +171,7 @@ class OpenAICompatibleEngine:
         model: str,
         language: Language = UKRAINIAN,
         temperature: float = 0.2,
-        timeout: float = 600,
+        timeout: float = 120,  # a paragraph takes seconds; a hung server must not hold the run for long
         retries: int = 2,
         api_key: str | None = None,
         rpm: float = 0,
@@ -187,19 +197,39 @@ class OpenAICompatibleEngine:
             "model": self.model,
             "messages": build_messages(request, self.language),
             "temperature": self.temperature,
+            "max_tokens": max_tokens(request.text),
             "stream": False,
         }
-        data = self._post(body)
-        try:
-            content = data["choices"][0]["message"]["content"] or ""
-        except (KeyError, IndexError, TypeError) as e:
-            raise TranslationFailedError(f"Unexpected response: {str(data)[:200]}") from e
+        content, finish = self._answer(body)
+        if finish == "length":
+            # Hit the length limit: the model looped. The context is the usual trigger (it keeps repeating the
+            # previous segment's translation), so ask again without the previous segments and with a
+            # repetition penalty. Still too long: this segment fails, the book goes on (retried on the next run).
+            alone = TranslationRequest(
+                request.text, request.kind, replace(request.context, previous=())
+            )
+            content, finish = self._answer(
+                {**body, "messages": build_messages(alone, self.language), "frequency_penalty": REPEAT_PENALTY}
+            )
+            if finish == "length":
+                raise TranslationFailedError(
+                    f"The model looped: no end within {body['max_tokens']} tokens, even without context"
+                )
         text = clean_output(
             content, tuple(t for _, t in request.context.previous), self.language, request.text
         )
         if not text:
             raise TranslationFailedError("Model returned an empty translation")
         return text
+
+    def _answer(self, body: dict) -> tuple[str, str]:
+        """The answer's text and why it ended ("stop"; "length": cut off by `max_tokens`)."""
+        data = self._post(body)
+        try:
+            choice = data["choices"][0]
+            return choice["message"]["content"] or "", choice.get("finish_reason") or ""
+        except (KeyError, IndexError, TypeError, AttributeError) as e:
+            raise TranslationFailedError(f"Unexpected response: {str(data)[:200]}") from e
 
     def _throttle(self) -> None:
         if self.min_interval and self._last_sent is not None:
