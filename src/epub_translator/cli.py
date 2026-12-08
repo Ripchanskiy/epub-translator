@@ -75,7 +75,7 @@ def _cached(segments: list[Segment], done: dict[str, SegmentTranslation]):
     """The book as it is in the cache, whatever model translated it; gaps stay untranslated."""
     for seg in segments:
         t = done.get(seg.key)
-        if t is None and seg.verbatim:
+        if seg.verbatim and (t is None or not t.ok):  # also an earlier failure (the model got nothing to translate)
             t = SegmentTranslation(seg.key, Status.TRANSLATED, seg.source, "verbatim", "")
         yield seg, t
 

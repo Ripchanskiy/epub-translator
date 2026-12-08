@@ -49,3 +49,8 @@ def test_segment_key_depends_on_content_not_position():
     s1 = list(segment_blocks([b]))[0]
     s2 = list(segment_blocks([Block(BlockKind.HEADING, "X", 1, 1), b]))[1]
     assert s1.key == s2.key and s1.block_key != s2.block_key
+
+
+def test_text_without_letters_is_kept_as_is():
+    blocks = [Block(BlockKind.PARAGRAPH, "↩︎", 1), Block(BlockKind.PARAGRAPH, "* * *", 1), Block(BlockKind.PARAGRAPH, "Hello.", 1)]
+    assert [s.verbatim for s in segment_blocks(blocks)] == [True, True, False]

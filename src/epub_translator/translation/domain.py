@@ -35,7 +35,8 @@ class Segment:
 
     @property
     def verbatim(self) -> bool:
-        return self.kind.verbatim
+        """Kept as is: code and images, and text with no letters to translate (a footnote's "↩︎", "* * *", "1.")."""
+        return self.kind.verbatim or not any(c.isalpha() for c in self.source)
 
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+(?=[\"“'(\[A-Z0-9])")
