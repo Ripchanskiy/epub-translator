@@ -7,6 +7,7 @@ Prompts, HTTP and output clean-up live here; the domain only sees TranslationReq
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import urllib.error
@@ -152,6 +153,9 @@ def clean_output(
 
 
 USER_AGENT = "epub-translator/0.1"
+_http_log = logging.getLogger("epub_translator.http")  # each call to the model server, for a live view
+_http_log.addHandler(logging.NullHandler())  # silent unless an application listens
+
 RATE_LIMIT_WAIT = 20.0  # seconds to wait after HTTP 429 without a Retry-After header (times the attempt)
 RATE_LIMIT_MAX_WAIT = 300.0
 
@@ -238,6 +242,23 @@ class OpenAICompatibleEngine:
                 time.sleep(gap)
         self._last_sent = time.monotonic()
 
+    def _log_call(self, body: dict, attempt: int, started: float, status: int | None, answer) -> None:
+        """One HTTP call, for whoever listens to the "epub_translator.http" logger: what was sent and what
+        came back (never the key). Nothing is logged unless the application turns that logger on."""
+        if not _http_log.isEnabledFor(logging.INFO):
+            return
+        usage = answer.get("usage") if isinstance(answer, dict) else None
+        _http_log.log(
+            logging.INFO if status == 200 else logging.WARNING,
+            "%s · %s · %.1f s%s%s",
+            self.model,
+            f"HTTP {status}" if status else "no connection",
+            time.monotonic() - started,
+            f" · {usage.get('total_tokens')} tokens" if usage and usage.get("total_tokens") else "",
+            f" · attempt {attempt + 1}" if attempt else "",
+            extra={"payload": {"url": self.url, "request": body, "response": answer}},
+        )
+
     def _post(self, body: dict) -> dict:
         # Cloudflare in front of hosted APIs rejects urllib's default "Python-urllib" agent (HTTP 403, code 1010)
         headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
@@ -253,11 +274,15 @@ class OpenAICompatibleEngine:
                 wait = 0.0
             self._throttle()
             req = urllib.request.Request(self.url, payload, headers, method="POST")
+            started = time.monotonic()
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                    return json.loads(resp.read())
+                    data = json.loads(resp.read())
+                    self._log_call(body, attempt, started, getattr(resp, "status", 200), data)
+                    return data
             except urllib.error.HTTPError as e:
                 detail = e.read().decode(errors="replace")[:300]
+                self._log_call(body, attempt, started, e.code, detail)
                 if e.code >= 500:
                     last_error = e
                     server_error = f"HTTP {e.code} from {self.url}: {detail or e.reason}"
@@ -289,6 +314,7 @@ class OpenAICompatibleEngine:
                     ) from e
                 raise TranslationFailedError(f"HTTP {e.code}: {detail}") from e
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+                self._log_call(body, attempt, started, None, str(e))
                 last_error = e
                 server_error = ""
         if server_error:
