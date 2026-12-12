@@ -28,6 +28,12 @@ class Report:
     violations: list[tuple[int, tuple[str, ...]]] = field(default_factory=list)  # (page, terms)
 
 
+def lost_lines(seg: Segment, t: SegmentTranslation) -> bool:
+    """A poem (a block with <br/>) translated when the reader still turned its line breaks into spaces:
+    it is translated once more, with them. A hand edit is never redone."""
+    return "\n" in seg.source and "\n" not in t.text and not t.lines and t.engine != MANUAL_ENGINE
+
+
 class BookTranslator:
     def __init__(
         self,
@@ -88,6 +94,8 @@ class BookTranslator:
             return False  # retry failures
         if seg.verbatim or t.engine == MANUAL_ENGINE:
             return True  # hand edits survive a model or glossary change
+        if lost_lines(seg, t):
+            return False
         if self.retranslate_from is not None and self.store.position(t.key) < self.retranslate_from:
             return False  # translated before the re-translation started
         if t.engine != self.engine.name:
@@ -111,4 +119,5 @@ class BookTranslator:
             return SegmentTranslation(seg.key, Status.FAILED, "", self.engine.name, gv, error=str(e))
 
         violations = tuple(t.source for t in self.glossary.violations(seg.source, text))
-        return SegmentTranslation(seg.key, Status.TRANSLATED, text, self.engine.name, gv, violations)
+        return SegmentTranslation(seg.key, Status.TRANSLATED, text, self.engine.name, gv, violations,
+                                  lines="\n" in seg.source)

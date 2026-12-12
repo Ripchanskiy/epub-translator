@@ -31,7 +31,10 @@ class Segment:
 
         So a re-run (or another output format) reuses translations regardless of position.
         """
-        return hashlib.sha256(f"{self.kind.value}\0{self.source}".encode()).hexdigest()[:16]
+        # without line breaks: the reader keeps <br/> as "\n" since 2026-12, and the translations (and hand
+        # edits) made before, when it was a space, must still be found
+        source = self.source.replace("\n", " ")
+        return hashlib.sha256(f"{self.kind.value}\0{source}".encode()).hexdigest()[:16]
 
     @property
     def verbatim(self) -> bool:
@@ -39,7 +42,7 @@ class Segment:
         return self.kind.verbatim or not any(c.isalpha() for c in self.source)
 
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+(?=[\"“'(\[A-Z0-9])")
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])[^\S\n]+(?=[\"“'(\[A-Z0-9])")  # not at a line break: segments join with " "
 
 
 def segment_blocks(blocks: Iterable[Block], max_chars: int = 1500) -> Iterator[Segment]:
@@ -209,6 +212,7 @@ class SegmentTranslation:
     glossary_version: str
     violations: tuple[str, ...] = ()
     error: str | None = None
+    lines: bool = False  # translated from a source with its line breaks (a poem): see BookTranslator._reusable
 
     @property
     def ok(self) -> bool:

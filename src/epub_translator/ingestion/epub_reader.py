@@ -233,8 +233,13 @@ def _has_drm(encryption_xml: bytes) -> bool:
     return any(a not in font_obfuscation for a in algorithms)
 
 
+LINE_BREAK = "\u2028"  # a <br/> while a block is read: whitespace from the markup is not a line break
+
+
 def _normalize(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
+    """Collapse the markup's whitespace; a <br/> stays as "\n" (lines of a poem, an address)."""
+    lines = (re.sub(r"\s+", " ", line).strip() for line in text.split(LINE_BREAK))
+    return "\n".join(line for line in lines if line)
 
 
 class _XhtmlParser(HTMLParser):
@@ -294,6 +299,8 @@ class _XhtmlParser(HTMLParser):
                 self.blocks.append((BlockKind.CODE, code, 0, None))
             return
         text = _normalize(raw)
+        if self._heading or cells:
+            text = text.replace("\n", " ")  # a heading or a table row is one line
         if not text or _EMPTY_ROW.fullmatch(text):
             return
         if cells and CELL_SEP.join(t for _, t in cells) == text:
@@ -347,7 +354,7 @@ class _XhtmlParser(HTMLParser):
                 self.blocks.append((BlockKind.IMAGE, src, 0, None))
             return
         if tag == "br":
-            self._buf.append("\n" if self._code_stack else " ")
+            self._buf.append("\n" if self._code_stack else LINE_BREAK)
             return
         if tag in _BLOCK_TAGS:
             self._flush(start, end)
@@ -385,7 +392,7 @@ class _XhtmlParser(HTMLParser):
             return
         if tag in ("td", "th") and self._cell is not None:
             cell_start, index = self._cell
-            text = _normalize("".join(self._buf[index:]))
+            text = _normalize("".join(self._buf[index:])).replace("\n", " ")
             if text:
                 self._cells.append(((cell_start, start), text))
                 if "".join(self._buf[:index]).strip():

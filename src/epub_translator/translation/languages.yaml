@@ -28,6 +28,7 @@ uk:
     - Пиши сучасною літературною українською за чинним правописом.
     - Лапки всередині тексту — «»; не бери весь переклад у лапки.
     - Перекладай усе речення повністю; англійськими залишай лише власні назви продуктів і технологій.
+    - "Якщо текст розбито на рядки (вірш, пісня, адреса), зберігай рядки: стільки ж рядків і в тому самому порядку."
 
   # extra rules per kind of book
   profiles:
@@ -65,6 +66,7 @@ en:
     - Write natural, fluent modern English with consistent American spelling.
     - Use “ ” for quotations inside the text; do not wrap the whole translation in quotation marks.
     - Translate every sentence completely; leave nothing in the original language.
+    - "If the text is split into lines (a poem, a song, an address), keep the lines: as many, in the same order."
 
   profiles:
     fiction:

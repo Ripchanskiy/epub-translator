@@ -544,3 +544,22 @@ def test_glossary_terms_are_found_in_ukrainian_text_in_any_case():
     assert found("Катеринослав далеко") == []  # another word, not a form of the term
     # English books keep the old matching: plural only
     assert [t.source for t in Glossary([GlossaryTerm("hobbit", "гобіт")]).terms_in("two hobbits")] == ["hobbit"]
+
+
+def test_line_breaks_keep_the_old_cache_key_and_redo_poems_translated_without_them(tmp_path):
+    from epub_translator.runtime.openai_compat import FakeEngine
+    from epub_translator.translation.domain import Segment, SegmentTranslation, Status
+    from epub_translator.translation.languages import TranslationProfile
+
+    poem = Segment("0.0", 0, 1, BlockKind.PARAGRAPH, 0, "He prayeth well\nwho loveth well")
+    flat = Segment("0.0", 0, 1, BlockKind.PARAGRAPH, 0, "He prayeth well who loveth well")
+    assert poem.key == flat.key  # translations made before line breaks were kept are still found
+
+    store = JsonlTranslationStore(tmp_path / "t.jsonl")
+    engine = FakeEngine()
+    store.save(SegmentTranslation(poem.key, Status.TRANSLATED, "Добре молиться той, хто любить", engine.name, Glossary([]).version))
+    translator = BookTranslator(engine, store, Glossary([]), TranslationProfile("fiction", ()))
+    [(_, t)] = list(translator.run([poem]))
+    assert "\n" in t.text and t.lines  # translated again, with its lines
+    [(_, again)] = list(translator.run([poem]))
+    assert again == t and translator.report.reused == 1  # and kept from then on

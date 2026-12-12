@@ -75,7 +75,7 @@ def test_structure(epub, tmp_path):
     got = [(b.kind, b.text, b.page, b.level) for b in blocks if b.kind is not BlockKind.IMAGE]
     assert got == [
         (BlockKind.HEADING, "Chapter One", 1, 1),
-        (BlockKind.PARAGRAPH, "Frodo walked slowly along the road. He was tired.", 1, 0),
+        (BlockKind.PARAGRAPH, "Frodo walked slowly along the road.\nHe was tired.", 1, 0),
         (BlockKind.PARAGRAPH, "Nested paragraph.", 1, 0),
         (BlockKind.CODE, "def f():\n    return 1", 1, 0),
         (BlockKind.HEADING, "A section", 1, 2),
@@ -110,7 +110,7 @@ def test_cli_translates_epub_to_epub_and_md(epub, tmp_path):
         ch1 = z.read("OEBPS/text/ch1.xhtml").decode()
         ch2 = z.read("OEBPS/text/ch 2.xhtml").decode()
     assert "<h1>[UK] Chapter One</h1>" in ch1
-    assert "<p>[UK] Frodo walked slowly along the road. He was tired.</p>" in ch1
+    assert "<p>[UK] Frodo walked slowly along the road.<br/>He was tired.</p>" in ch1
     assert "<td>[UK] a</td><td>b</td>" in ch1  # fake keeps " | ": cells filled one by one
     assert "<pre>def f():\n    return 1</pre>" in ch1  # code untouched
     assert 'var x = "do not translate"' in ch1

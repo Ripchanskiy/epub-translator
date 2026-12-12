@@ -162,7 +162,7 @@ def _replace_fragment(fragment: str, text: str) -> str:
     but nothing breaks. An unbalanced one (the block starts inside an element and ends in
     another) keeps all tags: the translation goes into its first text node, the others are emptied.
     """
-    escaped = html.escape(text, quote=False)
+    escaped = html.escape(text, quote=False).replace("\n", "<br/>")  # the lines of a poem
     if _balanced(fragment):
         return escaped
     nodes = _NODES.split(fragment)
